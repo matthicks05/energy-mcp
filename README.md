@@ -4,10 +4,10 @@ emoji: ⚡
 colorFrom: blue
 colorTo: green
 sdk: gradio
-sdk_version: 4.44.0
+sdk_version: 5.44.1
 app_file: app.py
 pinned: false
-license: mit
+short_description: MCP server for Smart Meter Texas energy data analysis
 ---
 
 # ⚡ Energy Data MCP Server
