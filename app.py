@@ -536,6 +536,40 @@ def gradio_get_summary(period, date):
     finally:
         loop.close()
 
+def gradio_find_peaks(period, limit, metric):
+    """Gradio wrapper for find_peak_usage."""
+    loop = asyncio.new_event_loop()
+    asyncio.set_event_loop(loop)
+    try:
+        result = loop.run_until_complete(find_peak_usage(period, limit, metric))
+        return result
+    finally:
+        loop.close()
+
+def gradio_get_patterns(pattern_type, date_range, start_date, end_date):
+    """Gradio wrapper for get_usage_patterns."""
+    loop = asyncio.new_event_loop()
+    asyncio.set_event_loop(loop)
+    try:
+        result = loop.run_until_complete(
+            get_usage_patterns(pattern_type, date_range, start_date, end_date)
+        )
+        return result
+    finally:
+        loop.close()
+
+def gradio_compare_periods(period1_start, period1_end, period2_start, period2_end):
+    """Gradio wrapper for compare_periods."""
+    loop = asyncio.new_event_loop()
+    asyncio.set_event_loop(loop)
+    try:
+        result = loop.run_until_complete(
+            compare_periods(period1_start, period1_end, period2_start, period2_end)
+        )
+        return result
+    finally:
+        loop.close()
+
 # Create Gradio Interface
 def create_gradio_interface():
     """Create the Gradio interface for testing MCP tools."""
@@ -612,7 +646,113 @@ def create_gradio_interface():
                     inputs=[query_agg, query_start, query_end, query_metrics, query_limit],
                     outputs=query_output
                 )
-        
+
+            # Tab 3: Peak Usage
+            with gr.Tab("⚡ Peak Usage"):
+                gr.Markdown("### Test the find_peak_usage MCP tool")
+
+                with gr.Row():
+                    peak_period = gr.Dropdown(
+                        choices=["day", "month"],
+                        value="day",
+                        label="Period"
+                    )
+                    peak_limit = gr.Slider(
+                        minimum=1,
+                        maximum=20,
+                        value=5,
+                        step=1,
+                        label="Limit"
+                    )
+                    peak_metric = gr.Dropdown(
+                        choices=["total", "average", "peak_interval"],
+                        value="total",
+                        label="Metric"
+                    )
+
+                peak_btn = gr.Button("Call MCP Tool", variant="primary")
+                peak_output = gr.Code(language="json", label="MCP Tool Response")
+
+                peak_btn.click(
+                    gradio_find_peaks,
+                    inputs=[peak_period, peak_limit, peak_metric],
+                    outputs=peak_output
+                )
+
+            # Tab 4: Usage Patterns
+            with gr.Tab("🕐 Usage Patterns"):
+                gr.Markdown("### Test the get_usage_patterns MCP tool")
+
+                with gr.Row():
+                    pattern_type = gr.Dropdown(
+                        choices=["hourly", "daily"],
+                        value="hourly",
+                        label="Pattern Type"
+                    )
+                    pattern_range = gr.Dropdown(
+                        choices=["last_7_days", "last_30_days", "custom"],
+                        value="last_30_days",
+                        label="Date Range"
+                    )
+
+                with gr.Row():
+                    pattern_start = gr.Textbox(
+                        label="Start Date (for custom range)",
+                        placeholder="e.g., 2025-07-01"
+                    )
+                    pattern_end = gr.Textbox(
+                        label="End Date (for custom range)",
+                        placeholder="e.g., 2025-07-31"
+                    )
+
+                pattern_btn = gr.Button("Call MCP Tool", variant="primary")
+                pattern_output = gr.Code(language="json", label="MCP Tool Response")
+
+                pattern_btn.click(
+                    gradio_get_patterns,
+                    inputs=[pattern_type, pattern_range, pattern_start, pattern_end],
+                    outputs=pattern_output
+                )
+
+            # Tab 5: Compare Periods
+            with gr.Tab("📈 Compare Periods"):
+                gr.Markdown("### Test the compare_periods MCP tool")
+
+                gr.Markdown("**Period 1:**")
+                with gr.Row():
+                    p1_start = gr.Textbox(
+                        label="Start Date",
+                        placeholder="e.g., 2025-07-01",
+                        value="2025-07-01"
+                    )
+                    p1_end = gr.Textbox(
+                        label="End Date",
+                        placeholder="e.g., 2025-07-31",
+                        value="2025-07-31"
+                    )
+
+                gr.Markdown("**Period 2:**")
+                with gr.Row():
+                    p2_start = gr.Textbox(
+                        label="Start Date",
+                        placeholder="e.g., 2025-08-01",
+                        value="2025-08-01"
+                    )
+                    p2_end = gr.Textbox(
+                        label="End Date",
+                        placeholder="e.g., 2025-08-31",
+                        value="2025-08-31"
+                    )
+
+                compare_btn = gr.Button("Call MCP Tool", variant="primary")
+                compare_output = gr.Code(language="json", label="MCP Tool Response")
+
+                compare_btn.click(
+                    gradio_compare_periods,
+                    inputs=[p1_start, p1_end, p2_start, p2_end],
+                    outputs=compare_output
+                )
+
         # API Information
         gr.Markdown("---")
         gr.Markdown("""
