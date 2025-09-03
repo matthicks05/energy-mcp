@@ -20,10 +20,6 @@ import gradio as gr
 import psycopg2
 import psycopg2.extras
 from dotenv import load_dotenv
-from fastapi import FastAPI
-from fastapi.responses import JSONResponse
-import uvicorn
-from threading import Thread
 
 # Load environment variables
 load_dotenv()
@@ -407,111 +403,7 @@ async def compare_periods(
     except Exception as e:
         return json.dumps({"error": f"Comparison failed: {str(e)}"}, indent=2)
 
-# Create FastAPI app for MCP endpoints
-app = FastAPI(title="Energy Data MCP Server", version="1.0.0")
-
-@app.get("/health")
-async def health_check():
-    """Health check endpoint."""
-    return {"status": "healthy", "service": "energy-mcp-server"}
-
-@app.get("/mcp/tools")
-async def list_mcp_tools():
-    """List available MCP tools."""
-    tools = [
-        {
-            "name": "query_energy_data",
-            "description": "Query energy usage data with flexible filters and aggregations",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "aggregation": {"type": "string", "enum": ["raw", "hourly", "daily", "monthly"], "default": "daily"},
-                    "start_date": {"type": "string", "description": "Start date (YYYY-MM-DD)"},
-                    "end_date": {"type": "string", "description": "End date (YYYY-MM-DD)"},
-                    "metrics": {"type": "array", "items": {"type": "string", "enum": ["sum", "avg", "min", "max", "count"]}},
-                    "limit": {"type": "integer", "default": 100}
-                }
-            }
-        },
-        {
-            "name": "get_usage_summary",
-            "description": "Get quick overview of energy usage data",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "period": {"type": "string", "enum": ["all", "month", "day"], "default": "all"},
-                    "date": {"type": "string", "description": "Date for month/day periods (YYYY-MM-DD)"}
-                }
-            }
-        },
-        {
-            "name": "find_peak_usage",
-            "description": "Find periods of peak energy usage",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "period": {"type": "string", "enum": ["day", "hour", "month"], "default": "day"},
-                    "limit": {"type": "integer", "default": 10, "minimum": 1, "maximum": 50},
-                    "metric": {"type": "string", "enum": ["total", "average", "peak"], "default": "total"}
-                }
-            }
-        },
-        {
-            "name": "get_usage_patterns",
-            "description": "Analyze energy usage patterns by time of day or day of week",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "pattern_type": {"type": "string", "enum": ["hourly", "daily"], "default": "hourly"},
-                    "date_range": {"type": "string", "enum": ["last_7_days", "last_30_days", "custom"], "default": "last_30_days"},
-                    "start_date": {"type": "string", "description": "Start date for custom range (YYYY-MM-DD)"},
-                    "end_date": {"type": "string", "description": "End date for custom range (YYYY-MM-DD)"}
-                }
-            }
-        },
-        {
-            "name": "compare_periods",
-            "description": "Compare energy usage between two time periods",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "period1_start": {"type": "string", "description": "Start date of first period (YYYY-MM-DD)"},
-                    "period1_end": {"type": "string", "description": "End date of first period (YYYY-MM-DD)"},
-                    "period2_start": {"type": "string", "description": "Start date of second period (YYYY-MM-DD)"},
-                    "period2_end": {"type": "string", "description": "End date of second period (YYYY-MM-DD)"}
-                },
-                "required": ["period1_start", "period1_end", "period2_start", "period2_end"]
-            }
-        }
-    ]
-    return {"tools": tools}
-
-@app.post("/mcp/call/{tool_name}")
-async def call_mcp_tool(tool_name: str, arguments: dict):
-    """Call an MCP tool."""
-    try:
-        if tool_name == "query_energy_data":
-            result = await query_energy_data(**arguments)
-        elif tool_name == "get_usage_summary":
-            result = await get_usage_summary(**arguments)
-        elif tool_name == "find_peak_usage":
-            result = await find_peak_usage(**arguments)
-        elif tool_name == "get_usage_patterns":
-            result = await get_usage_patterns(**arguments)
-        elif tool_name == "compare_periods":
-            result = await compare_periods(**arguments)
-        else:
-            return JSONResponse(
-                status_code=404,
-                content={"error": f"Tool '{tool_name}' not found"}
-            )
-        
-        return {"result": result}
-    except Exception as e:
-        return JSONResponse(
-            status_code=500,
-            content={"error": f"Tool execution failed: {str(e)}"}
-        )
+# MCP tools are now exposed automatically by Gradio when mcp_server=True
 
 # Gradio Interface Functions (simplified versions for testing)
 def gradio_query_data(aggregation, start_date, end_date, metrics, limit):
@@ -756,37 +648,32 @@ def create_gradio_interface():
         # API Information
         gr.Markdown("---")
         gr.Markdown("""
-        ### 🔗 MCP API Endpoints
+        ### 🔗 MCP Server Information
 
-        **Base URL:** `http://localhost:8000`
+        **MCP Server:** Built-in Gradio MCP server enabled
 
-        - `GET /health` - Health check
-        - `GET /mcp/tools` - List available MCP tools
-        - `POST /mcp/call/{tool_name}` - Call an MCP tool
+        **Available MCP Tools:**
+        - `query_energy_data` - Flexible data querying with filters
+        - `get_usage_summary` - Quick usage overviews
+        - `find_peak_usage` - Peak consumption analysis
+        - `get_usage_patterns` - Time-based pattern analysis
+        - `compare_periods` - Period-to-period comparisons
 
-        **For AI Agents:** Use these endpoints to integrate with your energy data.
+        **For AI Agents:** Connect via MCP protocol (SSE or stdio) to access these tools.
         """)
     
     return interface
 
-def run_fastapi():
-    """Run the FastAPI server in a separate thread."""
-    uvicorn.run(app, host="0.0.0.0", port=8000, log_level="info")
-
 if __name__ == "__main__":
-    print("🚀 Starting Energy MCP Server...")
-    print("📊 MCP API: http://localhost:8000")
-    print("🌐 Gradio UI: http://localhost:7860")
-    
-    # Start FastAPI server in background thread
-    fastapi_thread = Thread(target=run_fastapi, daemon=True)
-    fastapi_thread.start()
-    
-    # Create and launch Gradio interface
+    print("🚀 Starting Energy MCP Server with Gradio...")
+    print("🌐 Gradio UI with MCP server: http://localhost:7860")
+
+    # Create and launch Gradio interface with built-in MCP server
     gradio_interface = create_gradio_interface()
     gradio_interface.launch(
         server_name="0.0.0.0",
         server_port=7860,
         share=False,
-        show_error=True
+        show_error=True,
+        mcp_server=True  # Enable built-in MCP server
     )
