@@ -12,7 +12,7 @@ short_description: MCP server for Smart Meter Texas energy data analysis
 
 # ⚡ Energy Data MCP Server
 
-A Model Context Protocol (MCP) server that exposes Smart Meter Texas energy usage data through both:
+A Model Context Protocol (MCP) server that exposes Smart Meter Texas energy usage data and PDF document processing through both:
 1. **MCP API endpoints** for AI agents and applications
 2. **Gradio web interface** for manual testing and exploration
 
@@ -26,11 +26,16 @@ A Model Context Protocol (MCP) server that exposes Smart Meter Texas energy usag
 ### Available MCP Tools
 - **query_energy_data**: Flexible data querying with filters and aggregations
 - **get_usage_summary**: Quick overviews of energy usage data
+- **find_peak_usage**: Peak consumption analysis by day/month
+- **get_usage_patterns**: Time-based pattern analysis (hourly/daily)
+- **compare_periods**: Period-to-period usage comparisons
+- **process_energy_document**: Extract structured data from PDF energy documents
 
 ### Gradio Interface
 - Interactive web UI for testing MCP tools
 - Real-time database connectivity
 - JSON response viewer
+- PDF upload and processing interface
 
 ## 🔧 Environment Variables
 
@@ -41,11 +46,12 @@ Required for database connection:
 - `SUPABASE_DB_USER`: Database user
 - `SUPABASE_DB_PASSWORD`: Database password
 
-## 📊 Data Source
+## 📊 Data Sources
 
 - **Smart Meter Texas**: 15-minute interval energy usage data
 - **TimescaleDB**: Time-series PostgreSQL database
 - **Real-time**: Live connection to current data
+- **PDF Documents**: Electric bills and Electricity Facts Labels (EFL)
 
 ## 🌐 Access
 
@@ -60,6 +66,25 @@ This MCP server can be consumed by:
 - Claude Desktop with MCP support
 - Custom applications via HTTP API
 - Other MCP-compatible tools
+
+## 📄 PDF Processing
+
+The server can extract structured information from energy documents:
+
+### Supported Document Types
+- **Electric Bills**: Extract ESIID, usage (kWh), charges, rates, billing periods
+- **Electricity Facts Labels (EFL)**: Extract rate structures, plan details, fees
+
+### Supported Formats
+- Text-based PDFs (preferred)
+- Scanned PDFs (using OCR)
+- Common Texas utility providers (Oncor, CenterPoint, AEP, TNMP)
+
+### Extraction Features
+- Automatic document type classification
+- Confidence scoring for reliability
+- Multiple extraction methods (text parsing + OCR fallback)
+- Structured JSON output
 
 ## 🛠️ Local Development
 

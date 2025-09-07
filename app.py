@@ -13,13 +13,19 @@ and provides a user-friendly interface for testing the MCP tools.
 import asyncio
 import json
 import os
+import shutil
+import tempfile
 from datetime import datetime, timedelta
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import gradio as gr
 import psycopg2
 import psycopg2.extras
 from dotenv import load_dotenv
+
+# Import PDF extraction module
+from pdf_extraction import process_energy_pdf
 
 # Load environment variables
 load_dotenv()
@@ -403,6 +409,99 @@ async def compare_periods(
     except Exception as e:
         return json.dumps({"error": f"Comparison failed: {str(e)}"}, indent=2)
 
+async def process_energy_document(
+    file_path: str,
+    document_type: str = "auto"
+) -> str:
+    """Process an uploaded energy document (PDF) and extract structured information."""
+    try:
+        # Validate file exists
+        if not Path(file_path).exists():
+            return json.dumps({"error": f"File not found: {file_path}"}, indent=2)
+
+        # Validate file type
+        if not file_path.lower().endswith('.pdf'):
+            return json.dumps({"error": "Only PDF files are supported"}, indent=2)
+
+        # Check file size (limit to 10MB)
+        file_size = Path(file_path).stat().st_size
+        if file_size > 10 * 1024 * 1024:  # 10MB
+            return json.dumps({"error": "File too large. Maximum size is 10MB."}, indent=2)
+
+        # Validate document type parameter
+        valid_types = ["auto", "electric_bill", "facts_sheet"]
+        if document_type not in valid_types:
+            return json.dumps({"error": f"Invalid document_type. Must be one of: {valid_types}"}, indent=2)
+
+        # Process the PDF
+        result = process_energy_pdf(file_path)
+
+        # Add document type classification and validation if successful
+        if result.get("success") and result.get("extraction_result"):
+            extraction = result["extraction_result"]
+
+            # Use the document type from extraction or override if specified
+            extracted_type = extraction.get("document_type", "unknown")
+            if document_type == "auto":
+                document_type = extracted_type
+
+            result["document_type"] = document_type
+            result["classification_confidence"] = extraction.get("confidence_scores", {}).get("overall", 0.0)
+
+            # Add validation warnings and insights
+            warnings = []
+            insights = []
+
+            # Document-specific validation
+            if document_type == "facts_sheet":
+                if not extraction.get("base_rate") and not extraction.get("rate_tiers"):
+                    warnings.append("No rate information found - this may not be an Electricity Facts Label")
+                else:
+                    insights.append("Facts sheet processed - rate structure extracted for pricing calculations")
+
+                if extraction.get("total_kwh_used"):
+                    insights.append("Note: kWh values in facts sheets are usage examples, not actual consumption")
+
+            elif document_type == "electric_bill":
+                if not extraction.get("total_kwh_used"):
+                    warnings.append("No usage data found - this may not be a complete energy bill")
+                if not extraction.get("total_charges"):
+                    warnings.append("No charge information found")
+                if extraction.get("base_rate"):
+                    insights.append("Bill processed - actual usage and rate information extracted")
+                else:
+                    warnings.append("No rate information found on bill")
+
+            # General validation
+            overall_confidence = extraction.get("confidence_scores", {}).get("overall", 0)
+            if overall_confidence < 0.5:
+                warnings.append("Low confidence extraction - document may be scanned or have poor quality")
+            if not extraction.get("esiid"):
+                warnings.append("ESIID not found - may not be a Texas energy document")
+            if document_type == "unknown":
+                warnings.append("Could not classify document type automatically")
+
+            # Add rate structure insights
+            if extraction.get("rate_tiers"):
+                insights.append(f"Tiered pricing structure found with {len(extraction['rate_tiers'])} tiers")
+            elif extraction.get("base_rate"):
+                insights.append(f"Flat rate structure: {extraction['base_rate']}¢/kWh")
+
+            if warnings:
+                result["warnings"] = warnings
+            if insights:
+                result["insights"] = insights
+
+        return json.dumps(result, indent=2)
+
+    except Exception as e:
+        return json.dumps({
+            "success": False,
+            "error": f"Document processing failed: {str(e)}",
+            "file_path": file_path,
+            "processed_at": datetime.now().isoformat()
+        }, indent=2)
+
 # MCP tools are now exposed automatically by Gradio when mcp_server=True
 
 # Gradio Interface Functions (simplified versions for testing)
@@ -461,6 +560,61 @@ def gradio_compare_periods(period1_start, period1_end, period2_start, period2_en
         return result
     finally:
         loop.close()
+
+def gradio_process_pdf(file_obj, document_type):
+    """Gradio wrapper for process_energy_document."""
+    if file_obj is None:
+        return json.dumps({"error": "No file uploaded"}, indent=2)
+
+    file_path = None
+    try:
+        # Validate file object
+        if not hasattr(file_obj, 'name') or not file_obj.name:
+            return json.dumps({"error": "Invalid file object"}, indent=2)
+
+        # Check file extension
+        if not file_obj.name.lower().endswith('.pdf'):
+            return json.dumps({"error": "Please upload a PDF file"}, indent=2)
+
+        # Create uploads directory if it doesn't exist
+        uploads_dir = Path("uploads")
+        uploads_dir.mkdir(exist_ok=True)
+
+        # Generate safe filename
+        original_name = Path(file_obj.name).name
+        safe_name = f"{datetime.now().strftime('%Y%m%d_%H%M%S')}_{original_name}"
+        file_path = uploads_dir / safe_name
+
+        # Copy uploaded file to uploads directory
+        shutil.copy2(file_obj.name, file_path)
+
+        # Validate copied file
+        if not file_path.exists() or file_path.stat().st_size == 0:
+            return json.dumps({"error": "Failed to upload file or file is empty"}, indent=2)
+
+        # Process the document
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            result = loop.run_until_complete(
+                process_energy_document(str(file_path), document_type)
+            )
+            return result
+        finally:
+            loop.close()
+
+    except Exception as e:
+        return json.dumps({
+            "error": f"File processing failed: {str(e)}",
+            "timestamp": datetime.now().isoformat()
+        }, indent=2)
+    finally:
+        # Always clean up uploaded file
+        if file_path and file_path.exists():
+            try:
+                file_path.unlink()
+            except Exception as cleanup_error:
+                print(f"Warning: Failed to cleanup file {file_path}: {cleanup_error}")
 
 # Create Gradio Interface
 def create_gradio_interface():
@@ -645,6 +799,45 @@ def create_gradio_interface():
                     outputs=compare_output
                 )
 
+            # Tab 6: PDF Upload
+            with gr.Tab("📄 PDF Upload"):
+                gr.Markdown("### Test the process_energy_document MCP tool")
+                gr.Markdown("Upload your electric bill or Electricity Facts Label (EFL) to extract structured information.")
+
+                with gr.Row():
+                    pdf_file = gr.File(
+                        label="Upload Energy Document (PDF)",
+                        file_types=[".pdf"],
+                        file_count="single"
+                    )
+                    doc_type = gr.Dropdown(
+                        choices=["auto", "electric_bill", "facts_sheet"],
+                        value="auto",
+                        label="Document Type",
+                        info="Auto-detect or specify document type"
+                    )
+
+                pdf_btn = gr.Button("Process PDF", variant="primary")
+                pdf_output = gr.Code(language="json", label="MCP Tool Response")
+
+                # Add examples and help
+                gr.Markdown("""
+                **Expected Information to Extract:**
+                - **Electric Bill**: ESIID, kWh usage, total charges, billing period, utility company
+                - **Facts Sheet (EFL)**: Rate structure, average prices, plan details, fees
+
+                **Supported Formats:**
+                - Text-based PDFs (preferred)
+                - Scanned PDFs (using OCR)
+                - Common Texas utility providers (Oncor, CenterPoint, AEP, TNMP)
+                """)
+
+                pdf_btn.click(
+                    gradio_process_pdf,
+                    inputs=[pdf_file, doc_type],
+                    outputs=pdf_output
+                )
+
         # API Information
         gr.Markdown("---")
         gr.Markdown("""
@@ -658,6 +851,7 @@ def create_gradio_interface():
         - `find_peak_usage` - Peak consumption analysis
         - `get_usage_patterns` - Time-based pattern analysis
         - `compare_periods` - Period-to-period comparisons
+        - `process_energy_document` - Extract data from PDF energy documents
 
         **For AI Agents:** Connect via MCP protocol (SSE or stdio) to access these tools.
         """)
